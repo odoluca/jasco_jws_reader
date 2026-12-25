@@ -1,5 +1,5 @@
 import OleFileIO_PL as ofio
-import StringIO
+from io import BytesIO
 from struct import unpack, calcsize
 
 # Assume the .JWS file is packed as little-endian (x86 processors)
@@ -63,11 +63,11 @@ class JwsHeader:
         
 def _unpack_150_jws_header(header_data):    
     if len(header_data) < 0x740:
-        raise _NotEnoughDataError, "Ivalid data length!"
+        raise _NotEnoughDataError("Ivalid data length!")
 
     data_tuple = unpack(JWS_150_HEADER_FORMAT, header_data)
     if data_tuple[0] != JWS_MAGIC_BYTES:
-        raise _WrongFileTypeError, "This is not a .JWS file, four magic bytes are not valid."
+        raise _WrongFileTypeError("This is not a .JWS file, four magic bytes are not valid.")
 
     # Check if header data is correct:        
     channel_number = data_tuple[2]
@@ -75,7 +75,7 @@ def _unpack_150_jws_header(header_data):
     data_size = data_tuple[12]
     predicted_data_size = channel_number*point_number*4
     if data_size != predicted_data_size:
-        raise _WrongDataError, "Predicted channel data length does not match with stored value."
+        raise _WrongDataError("Predicted channel data length does not match with stored value.")
 
     # Fill rest of the header records
     x_for_first_point = data_tuple[4]
@@ -87,7 +87,7 @@ def _unpack_150_jws_header(header_data):
 
 def _unpack_ole_jws_header(data):
     if len(data) < 96:
-        raise _NotEnoughDataError, "DataInfo should be at least 96 bytes!"
+        raise _NotEnoughDataError("DataInfo should be at least 96 bytes!")
     data_tuple = unpack(DATAINFO_FMT, data)
     # I have only found spectra files with 1 channel
     # So we will only support 1 channel per file, at the moment
@@ -142,34 +142,34 @@ def read_header(fn):
     try:
         f = open(fn, 'rb')
         data = f.read(4)
-    except Exception, msg:
-        print "jwslib.read_header():", msg
+    except Exception as msg:
+        print("jwslib.read_header():", msg)
         return None
         
     if len(data) < 4:
         f.close()
-        print "jwslib.read_header(): Invalid file, file too small."                
+        print("jwslib.read_header(): Invalid file, file too small.")                
         return None
         
-    if data[:4] =="\x4C\x7E\x53\x20":
+    if data[:4] == b"\x4C\x7E\x53\x20":
         header_obj, err_msg = _read_150_header(f)
-    elif data[:4] =="\xD0\xCF\x11\xE0":
+    elif data[:4] == b"\xD0\xCF\x11\xE0":
         header_obj, err_msg = _read_ole_header(f)
     else:
-        print "jwslib.read_header(): Not a recognized file format!"
+        print("jwslib.read_header(): Not a recognized file format!")
         return None
         
     if not header_obj:
-        print "jwslib.read_header():", err_msg
+        print("jwslib.read_header():", err_msg)
     return header_obj
 
 def _read_ole_file(data):
-    print "_read_ole_file() called"
-    f = StringIO.StringIO(data)
+    print("_read_ole_file() called")
+    f = BytesIO(data)
     try:
         doc = ofio.OleFileIO(f)
     except IOError as msg:
-        print "_read_ole_file():", msg
+        print("_read_ole_file():", msg)
         return (JWS_ERROR_INVALID_FILE, msg)
 
     if doc.exists('DataInfo'):
@@ -177,18 +177,18 @@ def _read_ole_file(data):
             str = doc.openstream('DataInfo')
             header_data = str.read()
         except IOError as msg:            
-            print "_read_ole_file():", msg
+            print("_read_ole_file():", msg)
             return (JWS_ERROR_INVALID_FILE, msg)
     else:
-        print "_read_ole_file(): no DataInfo section"
+        print("_read_ole_file(): no DataInfo section")
         return (JWS_ERROR_INVALID_FILE, "Invalid JWS OLE file.")
     try:
         header_obj = _unpack_ole_jws_header(header_data)
     except IOError as msg:
-        print "_read_ole_file():", msg
+        print("_read_ole_file():", msg)
         return (JWS_ERROR_INVALID_FILE, msg)
         
-    print "_read_ole_file(): header read successfully"
+    print("_read_ole_file(): header read successfully")
     
     if doc.exists('Y-Data'):
         try:
@@ -220,7 +220,7 @@ def _read_150_file(data):
         return (JWS_ERROR_INVALID_FILE,msg)
     # Read channel data:    
     channel_data = data[0x740:]
-    if channel_data < header.data_size:
+    if len(channel_data) < header.data_size:
         return (JWS_ERROR_SUCCESS, header, [])
     channels = []
     format = "f"*header.point_number    
@@ -248,7 +248,7 @@ def read_file(fn):
     # Read file:
     try:
         # In Windows the 'b'(binary) flag is necessary !!
-        f = file(fn, 'rb')
+        f = open(fn, 'rb')
         data = f.read()
         f.close()
     except IOError as msg:
@@ -257,9 +257,9 @@ def read_file(fn):
     if len(data) < 4:
         return (JWS_ERROR_INVALID_FILE, "Invalid file, file too small.")
     
-    if data[:4] =="\x4C\x7E\x53\x20":
+    if data[:4] == b"\x4C\x7E\x53\x20":
         ret_val = _read_150_file(data)
-    elif data[:4] =="\xD0\xCF\x11\xE0":
+    elif data[:4] == b"\xD0\xCF\x11\xE0":
         ret_val = _read_ole_file(data)
     else:
         ret_val = (JWS_ERROR_INVALID_FILE, "Invalid file, unrecognized file format.")
@@ -274,7 +274,7 @@ def dump_channel_data(fn, header, channels):
     used to tell the X values.
     '''
     if len(channels) < 1:
-        raise Exception, "jwslib.dump_channel_data(): 'channels' argument is a void list!"
+        raise Exception("jwslib.dump_channel_data(): 'channels' argument is a void list!")
     # Open the file to read
     try:
         f = open(fn, "w")
@@ -282,9 +282,9 @@ def dump_channel_data(fn, header, channels):
         return (JWS_ERROR_COULD_NOT_CREATE_FILE, msg)
     # Write channel data to 
     x = header.x_for_first_point
-    for i in xrange(header.point_number):
+    for i in range(header.point_number):
         f.write("%Lg" % x)
-        for j in xrange(len(channels)):
+        for j in range(len(channels)):
             f.write("\t%g" % channels[j][i])
         f.write("\n")
         x += header.x_increment
