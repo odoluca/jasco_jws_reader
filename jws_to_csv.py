@@ -1,6 +1,7 @@
-#Works only on python 2+due to OleFileIO_PL module
-from tkFileDialog import askdirectory,askopenfilenames
+#Python 3 compatible
+from tkinter.filedialog import askdirectory, askopenfilenames
 from os import chdir, listdir
+from os.path import splitext
 import OleFileIO_PL as ofio
 from struct import unpack
 
@@ -9,6 +10,7 @@ from struct import unpack
 def data_definitions(x):
     return {
         268435715:"WAVELENGTH",
+        805307137:"TEMPERATURE",
         4097:"CD",
         8193:"HT VOLTAGE",
         3:"ABSORBANCE",
@@ -71,18 +73,32 @@ def convert_jws_to_csv(filename):
         header_obj = _unpack_ole_jws_header(header_data)
         # print(header_obj.point_number,header_obj.channel_number)
         # print(oleobj.openstream('Y-Data').read())
-        fmt = 'f' * header_obj.point_number*header_obj.channel_number
+        fmt = '<' + 'f' * header_obj.point_number*header_obj.channel_number
         values = unpack(fmt, oleobj.openstream('Y-Data').read())
-        chunks = [values[x:x + header_obj.point_number] for x in xrange(0, len(values), header_obj.point_number)]
+        chunks = [values[x:x + header_obj.point_number] for x in range(0, len(values), header_obj.point_number)]
+
+        x_values = None
+        if oleobj.exists('X-Data') and oleobj.get_type('X-Data') == ofio.STGTY_STREAM:
+            x_raw = oleobj.openstream('X-Data').read()
+            if len(x_raw) == header_obj.point_number * 4:
+                x_values = unpack('<' + 'f' * header_obj.point_number, x_raw)
+            elif len(x_raw) == header_obj.point_number * 8:
+                x_values = unpack('<' + 'd' * header_obj.point_number, x_raw)
+            else:
+                print("Warning: unexpected X-Data size (%d bytes for %d points); falling back to x_increment."
+                      % (len(x_raw), header_obj.point_number))
+        if x_values is None:
+            x_values = [header_obj.x_for_first_point + line_no * header_obj.x_increment
+                        for line_no in range(header_obj.point_number)]
 
         # print("len: %i*%i, %s" %(header_obj.point_number,header_obj.channel_number,chunks))
-    with open(filename.rstrip("jws")+"csv","w") as r:
+    with open(splitext(filename)[0]+".csv","w") as r:
         print("file name: %s\t header names: %s" %(filename,header_obj.header_names))
         r.write("sep=,\n")
         r.write( ",".join(str(x) for x in header_obj.header_names))
         r.write("\n")
         for line_no in range(header_obj.point_number):
-            r.write(str(header_obj.x_for_first_point+line_no*header_obj.x_increment))
+            r.write(str(x_values[line_no]))
             r.write(",")
             for c in range(header_obj.channel_number):
                 r.write(str(chunks[c][line_no]))
